@@ -1,0 +1,21 @@
+# 本地敏感文件脱敏工具依赖配置
+
+# 文件处理相关
+python-docx>=0.8.11       # 用于处理Word文档 (.docx)
+openpyxl>=3.0.9           # 用于处理Excel文档 (.xlsx)
+python-pptx>=0.6.21       # 用于处理PowerPoint文档 (.pptx)
+PyPDF2>=2.10.9            # 用于处理PDF文档
+pdfplumber>=0.7.6         # 更强大的PDF文本提取
+
+# 配置文件处理
+PyYAML>=6.0               # 用于处理YAML配置文件
+
+# 时间和日期处理
+python-dateutil>=2.8.2    # 日期处理工具
+
+# 命令行界面
+colorama>=0.4.5           # 终端彩色输出
+tqdm>=4.64.1              # 进度条显示
+
+# 数据处理
+pandas>=1.5.3             # 用于生成Excel报告（可选）

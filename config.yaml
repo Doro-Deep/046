@@ -1,0 +1,138 @@
+# 本地敏感文件脱敏工具配置文件
+
+# 扫描配置
+scan:
+  # 扫描路径（多个路径用逗号分隔，不填则扫描当前目录）
+  scan_paths: []
+  # 扫描深度（-1表示无限深度）
+  scan_depth: -1
+  # 扫描的文件类型
+  file_types:
+    # 文本文档
+    - .txt
+    - .csv
+    - .json
+    - .xml
+    - .html
+    - .md
+    # Office文档
+    - .docx
+    - .docm
+    - .xlsx
+    - .xlsm
+    - .pptx
+    - .pptm
+    # PDF文档
+    - .pdf
+  # 最大文件大小（MB，超过则跳过）
+  max_file_size: 50
+  # 忽略的目录名
+  ignore_dirs:
+    - ".git"
+    - ".svn"
+    - ".idea"
+    - ".vscode"
+    - "__pycache__"
+    - "node_modules"
+    - "venv"
+    - ".venv"
+    - "env"
+    - "dist"
+    - "build"
+    - "target"
+
+# 敏感信息检测规则
+sensitive_rules:
+  # 手机号
+  phone:
+    enabled: true
+    name: "手机号"
+    # 正则表达式：匹配11位手机号，支持+86或86前缀
+    pattern: '(?:\+?86)?1[3-9]\d{9}'
+    # 脱敏方式：mask=打码，replace=替换，remove=删除
+    mask_method: "mask"
+    # 打码规则：保留前3位和后4位，中间用*替换
+    mask_pattern: "${1}****${2}"
+    mask_regex: '(\d{3})\d{4}(\d{4})'
+    # 替换内容（当mask_method为replace时使用）
+    replace_text: "[手机号已脱敏]"
+  
+  # 身份证号
+  id_card:
+    enabled: true
+    name: "身份证号"
+    # 正则表达式：匹配18位身份证号，支持最后一位为X
+    pattern: '\b[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]\b'
+    mask_method: "mask"
+    # 打码规则：保留前6位和后4位，中间用*替换
+    mask_pattern: "${1}********${2}"
+    mask_regex: '(\d{6})\d{8}(\d{3}[\dXx])'
+    replace_text: "[身份证号已脱敏]"
+  
+  # 银行卡号
+  bank_card:
+    enabled: true
+    name: "银行卡号"
+    # 正则表达式：匹配16-19位银行卡号
+    pattern: '\b\d{16,19}\b'
+    mask_method: "mask"
+    # 打码规则：保留前4位和后4位，中间用*替换
+    mask_pattern: "${1}********${2}"
+    mask_regex: '(\d{4})\d{8,11}(\d{4})'
+    replace_text: "[银行卡号已脱敏]"
+  
+  # 邮箱地址
+  email:
+    enabled: true
+    name: "邮箱地址"
+    pattern: '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
+    mask_method: "mask"
+    # 打码规则：邮箱名保留前2位，中间用*，域名保留
+    mask_pattern: "${1}***@${2}"
+    mask_regex: '([a-zA-Z0-9._%+-]{2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})'
+    replace_text: "[邮箱地址已脱敏]"
+  
+  # 地址信息（简单规则，可自定义）
+  address:
+    enabled: false
+    name: "地址信息"
+    pattern: '(?:[省市区县乡镇街道村路弄号]|小区|大厦|写字楼|公寓|住宅|花园|苑|园|里|坊|胡同|巷|弄|号|楼|层|室|户|单元)'
+    mask_method: "replace"
+    replace_text: "[地址信息已脱敏]"
+
+# 白名单配置
+whitelist:
+  # 白名单文件路径（这些文件不扫描）
+  files: []
+  # 白名单目录路径（这些目录不扫描）
+  dirs: []
+  # 白名单内容（包含这些文本的内容不脱敏）
+  content: []
+  # 白名单正则（匹配这些正则的内容不脱敏）
+  patterns: []
+
+# 脱敏配置
+mask:
+  # 是否自动保存脱敏后的文件
+  auto_save: true
+  # 脱敏文件保存目录（不填则覆盖原文件）
+  output_dir: ""
+  # 备份原文件
+  backup_original: true
+  # 备份文件后缀
+  backup_suffix: ".backup"
+
+# 报告配置
+report:
+  # 是否生成报告
+  enabled: true
+  # 报告格式：txt, json, html, excel
+  formats:
+    - "txt"
+    - "json"
+  # 报告保存目录
+  output_dir: "./reports"
+  # 报告文件名前缀
+  filename_prefix: "scan_report"
+  # 是否包含详细匹配内容
+  include_details: true
