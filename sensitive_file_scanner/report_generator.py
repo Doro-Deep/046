@@ -68,21 +68,45 @@ class ReportGenerator:
     def _load_config(self) -> None:
         """
         从配置管理器加载配置
+        使用安全的接口访问方式，避免因缺少方法而崩溃
         """
+        # 默认配置
+        self.enabled = True
+        self.formats = ["txt", "json"]
+        self.output_dir = "./reports"
+        self.filename_prefix = "scan_report"
+        self.include_details = True
+
+        # 安全地从 config_manager 加载配置
         if self.config_manager:
-            report_config = self.config_manager.get_report_config()
-            self.enabled = report_config.get("enabled", True)
-            self.formats = report_config.get("formats", ["txt", "json"])
-            self.output_dir = report_config.get("output_dir", "./reports")
-            self.filename_prefix = report_config.get("filename_prefix", "scan_report")
-            self.include_details = report_config.get("include_details", True)
-        else:
-            # 默认配置
-            self.enabled = True
-            self.formats = ["txt", "json"]
-            self.output_dir = "./reports"
-            self.filename_prefix = "scan_report"
-            self.include_details = True
+            try:
+                # 尝试获取报告配置
+                report_config = None
+
+                # 优先使用 get_report_config 方法（如果存在）
+                if hasattr(self.config_manager, 'get_report_config'):
+                    try:
+                        report_config = self.config_manager.get_report_config()
+                    except Exception:
+                        report_config = None
+
+                # 如果 get_report_config 不存在或失败，尝试通过 get 方法获取
+                if report_config is None and hasattr(self.config_manager, 'get'):
+                    try:
+                        report_config = self.config_manager.get("report", {})
+                    except Exception:
+                        report_config = {}
+
+                # 如果获取到了配置，应用它
+                if report_config and isinstance(report_config, dict):
+                    self.enabled = report_config.get("enabled", True)
+                    self.formats = report_config.get("formats", ["txt", "json"])
+                    self.output_dir = report_config.get("output_dir", "./reports")
+                    self.filename_prefix = report_config.get("filename_prefix", "scan_report")
+                    self.include_details = report_config.get("include_details", True)
+            except Exception as e:
+                # 任何异常都使用默认配置
+                print(f"警告：加载报告配置失败，使用默认值: {e}")
 
     def generate_report(self,
                         file_results: Dict[str, List[SensitiveMatch]],
@@ -114,6 +138,24 @@ class ReportGenerator:
 
         # 过滤不支持的格式
         formats = [f.lower() for f in formats if f.lower() in self.SUPPORTED_FORMATS]
+        if not formats:
+            return []
+
+        # 提前检查 Excel 依赖（如果需要）
+        if "excel" in formats:
+            try:
+                import pandas as pd
+                # 检查 openpyxl（pandas 的 Excel 写入引擎）
+                try:
+                    import openpyxl
+                except ImportError:
+                    print("警告：缺少 openpyxl 库，无法生成 Excel 报告。请运行: pip install openpyxl")
+                    formats = [f for f in formats if f != "excel"]
+            except ImportError:
+                print("警告：缺少 pandas 库，无法生成 Excel 报告。请运行: pip install pandas openpyxl")
+                formats = [f for f in formats if f != "excel"]
+
+        # 再次检查格式列表
         if not formats:
             return []
 
@@ -190,15 +232,90 @@ class ReportGenerator:
         report_data.sensitive_file_count = sensitive_files
         report_data.by_type = by_type
 
-        # 添加配置信息
+        # 添加配置信息（安全访问）
         if self.config_manager:
-            report_data.config_info = {
-                "scan_paths": self.config_manager.get("scan.scan_paths", []),
-                "file_types": self.config_manager.get_all_file_types(),
-                "scan_depth": self.config_manager.get_scan_depth(),
-                "max_file_size_mb": self.config_manager.get_max_file_size(),
-                "enabled_rules": list(self.config_manager.get_sensitive_rules().keys())
-            }
+            config_info = {}
+
+            # 安全获取扫描路径
+            if hasattr(self.config_manager, 'get'):
+                try:
+                    scan_paths = self.config_manager.get("scan.scan_paths", [])
+                    config_info["scan_paths"] = scan_paths if isinstance(scan_paths, list) else []
+                except Exception:
+                    config_info["scan_paths"] = []
+            else:
+                config_info["scan_paths"] = []
+
+            # 安全获取文件类型
+            if hasattr(self.config_manager, 'get_all_file_types'):
+                try:
+                    file_types = self.config_manager.get_all_file_types()
+                    config_info["file_types"] = file_types if isinstance(file_types, list) else []
+                except Exception:
+                    config_info["file_types"] = []
+            elif hasattr(self.config_manager, 'get'):
+                try:
+                    file_types = self.config_manager.get("scan.file_types", [])
+                    config_info["file_types"] = file_types if isinstance(file_types, list) else []
+                except Exception:
+                    config_info["file_types"] = []
+            else:
+                config_info["file_types"] = []
+
+            # 安全获取扫描深度
+            if hasattr(self.config_manager, 'get_scan_depth'):
+                try:
+                    scan_depth = self.config_manager.get_scan_depth()
+                    config_info["scan_depth"] = scan_depth if isinstance(scan_depth, int) else -1
+                except Exception:
+                    config_info["scan_depth"] = -1
+            elif hasattr(self.config_manager, 'get'):
+                try:
+                    scan_depth = self.config_manager.get("scan.scan_depth", -1)
+                    config_info["scan_depth"] = scan_depth if isinstance(scan_depth, int) else -1
+                except Exception:
+                    config_info["scan_depth"] = -1
+            else:
+                config_info["scan_depth"] = -1
+
+            # 安全获取最大文件大小
+            if hasattr(self.config_manager, 'get_max_file_size'):
+                try:
+                    max_size = self.config_manager.get_max_file_size()
+                    config_info["max_file_size_mb"] = max_size if isinstance(max_size, (int, float)) else 50
+                except Exception:
+                    config_info["max_file_size_mb"] = 50
+            elif hasattr(self.config_manager, 'get'):
+                try:
+                    max_size = self.config_manager.get("scan.max_file_size", 50)
+                    config_info["max_file_size_mb"] = max_size if isinstance(max_size, (int, float)) else 50
+                except Exception:
+                    config_info["max_file_size_mb"] = 50
+            else:
+                config_info["max_file_size_mb"] = 50
+
+            # 安全获取启用的规则
+            enabled_rules = []
+            if hasattr(self.config_manager, 'get_sensitive_rules'):
+                try:
+                    rules = self.config_manager.get_sensitive_rules()
+                    if isinstance(rules, dict):
+                        enabled_rules = list(rules.keys())
+                except Exception:
+                    enabled_rules = []
+            elif hasattr(self.config_manager, 'get'):
+                try:
+                    rules = self.config_manager.get("sensitive_rules", {})
+                    if isinstance(rules, dict):
+                        # 只包含启用的规则
+                        enabled_rules = [k for k, v in rules.items() 
+                                        if isinstance(v, dict) and v.get("enabled", False)]
+                except Exception:
+                    enabled_rules = []
+
+            config_info["enabled_rules"] = enabled_rules
+
+            report_data.config_info = config_info
 
         return report_data
 
@@ -225,8 +342,13 @@ class ReportGenerator:
         lines.append("一、检测摘要")
         lines.append("-" * 70)
         lines.append("")
-        lines.append(f"  检测文件总数: {report_data.scan_summary.total_files if report_data.scan_summary else 'N/A'}")
-        lines.append(f"  检测目录总数: {report_data.scan_summary.total_dirs if report_data.scan_summary else 'N/A'}")
+
+        # 安全获取扫描摘要信息
+        total_files = getattr(report_data.scan_summary, 'total_files', None)
+        total_dirs = getattr(report_data.scan_summary, 'total_dirs', None)
+
+        lines.append(f"  检测文件总数: {total_files if total_files is not None else 'N/A'}")
+        lines.append(f"  检测目录总数: {total_dirs if total_dirs is not None else 'N/A'}")
         lines.append(f"  包含敏感信息的文件数: {report_data.sensitive_file_count}")
         lines.append(f"  检测到的敏感信息总数: {report_data.total_sensitive_count}")
         lines.append("")
@@ -304,11 +426,15 @@ class ReportGenerator:
             report_data: 报告数据
         """
         # 转换为可序列化的字典
+        # 安全获取扫描摘要信息
+        total_files = getattr(report_data.scan_summary, 'total_files', None)
+        total_dirs = getattr(report_data.scan_summary, 'total_dirs', None)
+
         report_dict = {
             "generated_at": report_data.generated_at.isoformat(),
             "summary": {
-                "total_files": report_data.scan_summary.total_files if report_data.scan_summary else None,
-                "total_dirs": report_data.scan_summary.total_dirs if report_data.scan_summary else None,
+                "total_files": total_files,
+                "total_dirs": total_dirs,
                 "sensitive_file_count": report_data.sensitive_file_count,
                 "total_sensitive_count": report_data.total_sensitive_count,
                 "by_type": report_data.by_type
@@ -518,9 +644,13 @@ class ReportGenerator:
         <div class="summary-grid">
 ''')
 
+        # 安全获取扫描摘要信息
+        total_files = getattr(report_data.scan_summary, 'total_files', None)
+        total_dirs = getattr(report_data.scan_summary, 'total_dirs', None)
+
         stats = [
-            ("检测文件总数", report_data.scan_summary.total_files if report_data.scan_summary else "N/A"),
-            ("检测目录总数", report_data.scan_summary.total_dirs if report_data.scan_summary else "N/A"),
+            ("检测文件总数", total_files if total_files is not None else "N/A"),
+            ("检测目录总数", total_dirs if total_dirs is not None else "N/A"),
             ("敏感文件数", report_data.sensitive_file_count),
             ("敏感信息总数", report_data.total_sensitive_count),
         ]
@@ -609,10 +739,15 @@ class ReportGenerator:
             filepath: 输出文件路径
             report_data: 报告数据
         """
+        # 检查依赖
         try:
             import pandas as pd
         except ImportError:
             raise ImportError("缺少pandas库，请运行: pip install pandas openpyxl")
+
+        # 安全获取扫描摘要信息
+        total_files = getattr(report_data.scan_summary, 'total_files', None)
+        total_dirs = getattr(report_data.scan_summary, 'total_dirs', None)
 
         # 创建数据列表
         data = []
@@ -620,8 +755,8 @@ class ReportGenerator:
         # 添加摘要信息
         summary_data = [
             {"项目": "生成时间", "值": report_data.generated_at.strftime('%Y-%m-%d %H:%M:%S')},
-            {"项目": "检测文件总数", "值": report_data.scan_summary.total_files if report_data.scan_summary else "N/A"},
-            {"项目": "检测目录总数", "值": report_data.scan_summary.total_dirs if report_data.scan_summary else "N/A"},
+            {"项目": "检测文件总数", "值": total_files if total_files is not None else "N/A"},
+            {"项目": "检测目录总数", "值": total_dirs if total_dirs is not None else "N/A"},
             {"项目": "包含敏感信息的文件数", "值": report_data.sensitive_file_count},
             {"项目": "检测到的敏感信息总数", "值": report_data.total_sensitive_count},
         ]

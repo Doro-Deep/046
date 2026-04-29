@@ -95,24 +95,57 @@ class FileScanner:
     def _load_config(self) -> None:
         """
         从配置管理器加载配置
+        使用安全的接口访问方式，避免因缺少方法而崩溃
         """
+        # 默认配置
+        self.file_types = [
+            ".txt", ".csv", ".json", ".xml", ".html", ".md",
+            ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf"
+        ]
+        self.ignore_dirs = {
+            ".git", ".svn", ".idea", ".vscode", "__pycache__",
+            "node_modules", "venv", ".venv", "env", "dist", "build", "target"
+        }
+        self.max_file_size_mb = 50
+        self.scan_depth = -1
+
+        # 安全地从 config_manager 加载配置
         if self.config_manager:
-            self.file_types = self.config_manager.get_all_file_types()
-            self.ignore_dirs = set(self.config_manager.get_ignore_dirs())
-            self.max_file_size_mb = self.config_manager.get_max_file_size()
-            self.scan_depth = self.config_manager.get_scan_depth()
-        else:
-            # 默认配置
-            self.file_types = [
-                ".txt", ".csv", ".json", ".xml", ".html", ".md",
-                ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf"
-            ]
-            self.ignore_dirs = {
-                ".git", ".svn", ".idea", ".vscode", "__pycache__",
-                "node_modules", "venv", ".venv", "env", "dist", "build", "target"
-            }
-            self.max_file_size_mb = 50
-            self.scan_depth = -1
+            # 检查并获取文件类型
+            if hasattr(self.config_manager, 'get_all_file_types'):
+                try:
+                    file_types = self.config_manager.get_all_file_types()
+                    if isinstance(file_types, list) and file_types:
+                        self.file_types = file_types
+                except Exception as e:
+                    print(f"警告：获取文件类型配置失败，使用默认值: {e}")
+
+            # 检查并获取忽略目录
+            if hasattr(self.config_manager, 'get_ignore_dirs'):
+                try:
+                    ignore_dirs = self.config_manager.get_ignore_dirs()
+                    if isinstance(ignore_dirs, list):
+                        self.ignore_dirs = set(ignore_dirs)
+                except Exception as e:
+                    print(f"警告：获取忽略目录配置失败，使用默认值: {e}")
+
+            # 检查并获取最大文件大小
+            if hasattr(self.config_manager, 'get_max_file_size'):
+                try:
+                    max_size = self.config_manager.get_max_file_size()
+                    if isinstance(max_size, (int, float)) and max_size > 0:
+                        self.max_file_size_mb = max_size
+                except Exception as e:
+                    print(f"警告：获取最大文件大小配置失败，使用默认值: {e}")
+
+            # 检查并获取扫描深度
+            if hasattr(self.config_manager, 'get_scan_depth'):
+                try:
+                    scan_depth = self.config_manager.get_scan_depth()
+                    if isinstance(scan_depth, int):
+                        self.scan_depth = scan_depth
+                except Exception as e:
+                    print(f"警告：获取扫描深度配置失败，使用默认值: {e}")
 
     def scan(self, 
              scan_paths: List[str] = None,
@@ -137,7 +170,14 @@ class FileScanner:
         # 确定扫描路径
         if scan_paths is None:
             if self.config_manager:
-                scan_paths = self.config_manager.get("scan.scan_paths", [])
+                # 安全获取配置
+                if hasattr(self.config_manager, 'get'):
+                    try:
+                        scan_paths = self.config_manager.get("scan.scan_paths", [])
+                    except Exception:
+                        scan_paths = []
+                else:
+                    scan_paths = []
             else:
                 scan_paths = []
 
@@ -155,6 +195,14 @@ class FileScanner:
         # 确定扫描深度
         if scan_depth is None:
             scan_depth = self.scan_depth
+
+        # 预先估算总文件数（用于进度回调）
+        estimated_total = 0
+        if callback:
+            try:
+                estimated_total = self._estimate_file_count(scan_paths, scan_depth)
+            except Exception:
+                estimated_total = 0
 
         # 遍历所有扫描路径
         for base_path in scan_paths:
@@ -186,7 +234,7 @@ class FileScanner:
                 summary.by_extension[ext] += 1
 
                 if callback:
-                    callback(result, summary.total_files, 0)
+                    callback(result, summary.total_files, estimated_total)
 
                 continue
 
@@ -233,7 +281,7 @@ class FileScanner:
                         summary.by_extension[ext] += 1
 
                         if callback:
-                            callback(result, summary.total_files, 0)
+                            callback(result, summary.total_files, estimated_total)
 
         # 设置结束时间
         summary.end_time = datetime.now()
@@ -262,11 +310,19 @@ class FileScanner:
             file_size = file_stat.st_size
             modified_time = datetime.fromtimestamp(file_stat.st_mtime)
 
-            # 检查白名单
-            if self.config_manager and self.config_manager.is_file_in_whitelist(file_path):
-                is_whitelisted = True
-                is_eligible = False
-                ineligible_reason = "文件在白名单中"
+            # 检查白名单（安全调用）
+            if self.config_manager:
+                try:
+                    # 检查方法是否存在
+                    if hasattr(self.config_manager, 'is_file_in_whitelist'):
+                        is_whitelisted = self.config_manager.is_file_in_whitelist(file_path)
+                        if is_whitelisted:
+                            is_eligible = False
+                            ineligible_reason = "文件在白名单中"
+                except Exception as e:
+                    # 白名单检查失败时，默认不标记为白名单，继续扫描
+                    # 这样即使白名单逻辑有问题，也不会影响整体扫描
+                    print(f"警告：白名单检查失败，将继续扫描该文件: {e}")
 
             # 检查文件类型
             if is_eligible and file_types_set:
@@ -333,7 +389,7 @@ class FileScanner:
                 pbar.update(1)
 
         # 先估算文件总数（简化处理）
-        estimated_total = self._estimate_file_count(scan_paths)
+        estimated_total = self._estimate_file_count(scan_paths, scan_depth)
 
         if HAS_TQDM and estimated_total > 0:
             pbar = tqdm(total=estimated_total, desc="扫描文件", unit="file")
@@ -345,18 +401,23 @@ class FileScanner:
             if pbar:
                 pbar.close()
 
-    def _estimate_file_count(self, scan_paths: List[str] = None) -> int:
+    def _estimate_file_count(self, scan_paths: List[str] = None, scan_depth: int = None) -> int:
         """
         估算文件总数（快速遍历，不检查详细条件）
 
         Args:
             scan_paths: 扫描路径
+            scan_depth: 扫描深度，-1表示无限深度
 
         Returns:
             估算的文件数
         """
         if scan_paths is None:
             scan_paths = [os.getcwd()]
+
+        # 确定扫描深度
+        if scan_depth is None:
+            scan_depth = self.scan_depth
 
         count = 0
         for base_path in scan_paths:
@@ -369,6 +430,19 @@ class FileScanner:
                 count += 1
             elif os.path.isdir(base_path):
                 for root, dirs, files in os.walk(base_path):
+                    # 计算当前深度
+                    rel_path = os.path.relpath(root, base_path)
+                    if rel_path == ".":
+                        current_depth = 0
+                    else:
+                        current_depth = rel_path.count(os.sep) + 1
+
+                    # 检查深度限制
+                    if scan_depth >= 0 and current_depth > scan_depth:
+                        # 清空目录列表，防止进一步递归
+                        dirs[:] = []
+                        continue
+
                     # 过滤忽略的目录
                     dirs[:] = [d for d in dirs if d not in self.ignore_dirs]
                     count += len(files)

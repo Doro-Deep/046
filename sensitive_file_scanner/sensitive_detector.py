@@ -109,12 +109,17 @@ class SensitiveDetector:
     def _compile_patterns(self) -> Dict[str, re.Pattern]:
         """
         编译正则表达式模式
+        只编译启用的规则
 
         Returns:
             编译后的正则表达式字典
         """
         compiled = {}
         for rule_key, rule_config in self.rules.items():
+            # 检查规则是否启用
+            if not rule_config.get("enabled", True):
+                continue
+
             pattern = rule_config.get("pattern")
             if pattern:
                 try:
@@ -226,21 +231,55 @@ class SensitiveDetector:
 
             if mask_regex and mask_pattern:
                 try:
-                    # 转换 ${1} 为 \1 格式
-                    python_pattern = re.sub(r'\$\{(\d+)\}', r'\\\g<1>', mask_pattern)
+                    # 转换 ${1} 为 \g<1> 格式（Python re 支持的反向引用格式）
+                    # 解释：\g<\1> 中的 \1 引用外层捕获组（即数字），生成 \g<1>, \g<2> 等
+                    python_pattern = re.sub(r'\$\{(\d+)\}', r'\\g<\1>', mask_pattern)
                     result = re.sub(mask_regex, python_pattern, matched_text)
                     return result
                 except re.error:
                     pass
 
-            # 默认打码：中间部分用*替换
-            if len(matched_text) <= 4:
-                return "*" * len(matched_text)
-            elif len(matched_text) <= 8:
-                return matched_text[0] + "*" * (len(matched_text) - 2) + matched_text[-1]
-            else:
-                # 保留前3位和后4位
-                return matched_text[:3] + "*" * (len(matched_text) - 7) + matched_text[-4:]
+            # 默认打码：根据内容特征选择合适的打码方式
+            text_length = len(matched_text)
+            
+            # 邮箱地址：包含 @
+            if '@' in matched_text:
+                # 邮箱格式：name@domain.com
+                # 保留前2位和域名
+                at_index = matched_text.find('@')
+                if at_index > 0:
+                    name_part = matched_text[:at_index]
+                    domain_part = matched_text[at_index:]
+                    if len(name_part) <= 2:
+                        # 用户名太短，全部打码
+                        return "***" + domain_part
+                    else:
+                        # 保留前2位
+                        return name_part[:2] + "***" + domain_part
+            
+            # 短文本：全部打码
+            if text_length <= 4:
+                return "*" * text_length
+            
+            # 中等长度文本：保留首尾各1位
+            if text_length <= 8:
+                return matched_text[0] + "*" * (text_length - 2) + matched_text[-1]
+            
+            # 长文本：根据长度判断类型
+            # 手机号：11位 → 前3后4
+            if text_length == 11:
+                return matched_text[:3] + "*" * 4 + matched_text[-4:]
+            
+            # 身份证号：18位 → 前6后4（地区码完整显示）
+            if text_length == 18:
+                return matched_text[:6] + "*" * 8 + matched_text[-4:]
+            
+            # 银行卡号：16-19位 → 前4后4
+            if 16 <= text_length <= 19:
+                return matched_text[:4] + "*" * (text_length - 8) + matched_text[-4:]
+            
+            # 其他长文本：前3后4（通用打码）
+            return matched_text[:3] + "*" * (text_length - 7) + matched_text[-4:]
 
         return matched_text
 
